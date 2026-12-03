@@ -1,0 +1,72 @@
+name: Build KarLive APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Extract zip if present
+        run: |
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            mkdir -p extracted_src
+            unzip -q "$ZIP_FILE" -d extracted_src
+          fi
+
+      - name: Organize project files and build
+        run: |
+          SRC_ROOT="."
+          if [ -d "extracted_src/karlive_android_project" ]; then
+            SRC_ROOT="extracted_src/karlive_android_project"
+          elif [ -d "karlive_android_project" ]; then
+            SRC_ROOT="karlive_android_project"
+          fi
+
+          mkdir -p work_build/app/src/main/java/tn/karlive/app
+          mkdir -p work_build/app/src/main/res/layout
+          mkdir -p work_build/app/src/main/res/values
+          mkdir -p work_build/app/src/main/res/mipmap-xxxhdpi
+          mkdir -p work_build/app/src/main/assets/www
+
+          [ -f "$SRC_ROOT/settings.gradle" ] && cp "$SRC_ROOT/settings.gradle" work_build/
+          [ -f "$SRC_ROOT/build.gradle" ] && cp "$SRC_ROOT/build.gradle" work_build/
+          [ -f "$SRC_ROOT/app/build.gradle" ] && cp "$SRC_ROOT/app/build.gradle" work_build/app/
+          [ -f "$SRC_ROOT/app/proguard-rules.pro" ] && cp "$SRC_ROOT/app/proguard-rules.pro" work_build/app/
+          [ -f "$SRC_ROOT/app/src/main/AndroidManifest.xml" ] && cp "$SRC_ROOT/app/src/main/AndroidManifest.xml" work_build/app/src/main/
+          [ -f "$SRC_ROOT/app/src/main/res/layout/activity_main.xml" ] && cp "$SRC_ROOT/app/src/main/res/layout/activity_main.xml" work_build/app/src/main/res/layout/
+          [ -f "$SRC_ROOT/app/src/main/res/values/strings.xml" ] && cp "$SRC_ROOT/app/src/main/res/values/strings.xml" work_build/app/src/main/res/values/
+          [ -f "$SRC_ROOT/app/src/main/res/mipmap-xxxhdpi/ic_launcher.xml" ] && cp "$SRC_ROOT/app/src/main/res/mipmap-xxxhdpi/ic_launcher.xml" work_build/app/src/main/res/mipmap-xxxhdpi/
+
+          MAIN_JAVA=$(find "$SRC_ROOT" -name "MainActivity.java" | head -n 1)
+          [ -n "$MAIN_JAVA" ] && cp "$MAIN_JAVA" work_build/app/src/main/java/tn/karlive/app/
+
+          for f in index.html manifest.json sw.js logo.svg; do
+            FOUND_F=$(find "$SRC_ROOT" -name "$f" | head -n 1)
+            [ -n "$FOUND_F" ] && cp "$FOUND_F" work_build/app/src/main/assets/www/
+          done
+
+          cd work_build
+          gradle assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KarLive-TN-APK
+          path: work_build/app/build/outputs/apk/debug/app-debug.apk
